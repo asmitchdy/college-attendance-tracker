@@ -1,0 +1,156 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() > 0
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null
+        && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['ownerId', 'name', 'phone', 'pinSalt', 'pinHash', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'phone', 'pinSalt', 'pinHash', 'createdAt', 'updatedAt'])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.name is string
+        && data.name.size() >= 2
+        && data.name.size() <= 60
+        && data.phone is string
+        && data.phone.size() >= 8
+        && data.phone.size() <= 20
+        && data.phone.matches('^\\+[0-9]{8,19}$')
+        && data.pinSalt is string
+        && data.pinSalt.size() >= 8
+        && data.pinSalt.size() <= 64
+        && data.pinHash is string
+        && data.pinHash.size() >= 16
+        && data.pinHash.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAttendanceDoc(data, userId) {
+      return data.keys().hasAll(['ownerId', 'subjects', 'routine', 'records', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'subjects', 'routine', 'records', 'updatedAt'])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.subjects is list
+        && data.subjects.size() <= 40
+        && (data.subjects.size() == 0 || data.subjects[0] is map)
+        && data.routine is map
+        && data.routine.keys().hasOnly(['0', '1', '2', '3', '4', '5', '6'])
+        && data.records is map
+        && data.records.size() <= 1500
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSettingsDoc(data, userId) {
+      return data.keys().hasAll(['ownerId', 'displayName', 'cutoffPct', 'theme', 'skipWarningEnabled', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'displayName', 'cutoffPct', 'theme', 'skipWarningEnabled', 'updatedAt'])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.displayName is string
+        && data.displayName.size() <= 60
+        && data.cutoffPct is number
+        && data.cutoffPct >= 50
+        && data.cutoffPct <= 95
+        && data.theme in ['light', 'dark']
+        && data.skipWarningEnabled is bool
+        && data.updatedAt is timestamp;
+    }
+
+    // Owner-only private user profile (contains phone PII and salted PIN hash)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: update profile details
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'updatedAt']) ||
+          // Action: reset/change 4-digit PIN
+          incoming().diff(existing()).affectedKeys().hasOnly(['pinSalt', 'pinHash', 'updatedAt'])
+        );
+
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      // Attendance data document (real-time synced across Android & PC)
+      match /data/attendance {
+        allow get: if isValidId(userId) && isOwner(userId);
+        allow list: if false;
+
+        allow create: if isValidId(userId)
+          && isOwner(userId)
+          && isValidAttendanceDoc(incoming(), userId)
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isValidId(userId)
+          && isOwner(userId)
+          && isValidAttendanceDoc(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['subjects', 'routine', 'records', 'updatedAt'])
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow delete: if isValidId(userId) && isOwner(userId);
+      }
+
+      // Settings preferences document
+      match /data/settings {
+        allow get: if isValidId(userId) && isOwner(userId);
+        allow list: if false;
+
+        allow create: if isValidId(userId)
+          && isOwner(userId)
+          && isValidSettingsDoc(incoming(), userId)
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isValidId(userId)
+          && isOwner(userId)
+          && isValidSettingsDoc(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'cutoffPct', 'theme', 'skipWarningEnabled', 'updatedAt'])
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow delete: if isValidId(userId) && isOwner(userId);
+      }
+    }
+  }
+}

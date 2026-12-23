@@ -1,0 +1,6 @@
+{
+  "name": "Attendance Tracker",
+  "description": "Offline-first college attendance tracker built as an installable Android app with a 75% cutoff monitor, weekly timetable sync, skip warnings, and backup tools.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

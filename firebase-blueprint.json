@@ -1,0 +1,139 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile containing display name, phone number, and salted PBKDF2-SHA256 PIN hash for cross-device login lock.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the account owner."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60,
+          "description": "User display name."
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 20,
+          "pattern": "^\\+[0-9]{8,19}$",
+          "description": "Normalized phone number with country code."
+        },
+        "pinSalt": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 64,
+          "description": "Base64-encoded random 16-byte salt used to hash the 4-digit PIN."
+        },
+        "pinHash": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 128,
+          "description": "Base64-encoded PBKDF2-SHA256 hash of the 4-digit PIN."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was last updated."
+        }
+      },
+      "required": ["ownerId", "name", "phone", "pinSalt", "pinHash", "createdAt", "updatedAt"]
+    },
+    "AttendanceDocument": {
+      "title": "AttendanceDocument",
+      "description": "User-scoped attendance subjects, weekly routine timetable, and per-date attendance records stored as native Firestore maps and lists.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "subjects": {
+          "type": "array",
+          "description": "Bounded list of up to 40 enrolled subjects."
+        },
+        "routine": {
+          "type": "object",
+          "description": "Map of weekday keys ('0'..'6') to arrays of routine slot objects."
+        },
+        "records": {
+          "type": "object",
+          "description": "Map of YYYY-MM-DD date keys to holiday flag and lecture entry arrays."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last sync write."
+        }
+      },
+      "required": ["ownerId", "subjects", "routine", "records", "updatedAt"]
+    },
+    "SettingsDocument": {
+      "title": "SettingsDocument",
+      "description": "User-scoped attendance preferences synced across devices.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 60,
+          "description": "Optional preferred greeting name."
+        },
+        "cutoffPct": {
+          "type": "number",
+          "description": "Target attendance percentage between 50 and 95."
+        },
+        "theme": {
+          "type": "string",
+          "enum": ["light", "dark"],
+          "description": "Preferred UI theme."
+        },
+        "skipWarningEnabled": {
+          "type": "boolean",
+          "description": "Whether skip warning prompts are enabled."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when settings were last updated."
+        }
+      },
+      "required": ["ownerId", "displayName", "cutoffPct", "theme", "skipWarningEnabled", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only private profile with phone number and salted PIN hash."
+    },
+    "/users/{userId}/data/attendance": {
+      "schema": { "$ref": "#/entities/AttendanceDocument" },
+      "description": "Owner-only attendance subjects, weekly routine, and records synced in real time across Android and PC."
+    },
+    "/users/{userId}/data/settings": {
+      "schema": { "$ref": "#/entities/SettingsDocument" },
+      "description": "Owner-only attendance preferences synced across Android and PC."
+    }
+  }
+}
